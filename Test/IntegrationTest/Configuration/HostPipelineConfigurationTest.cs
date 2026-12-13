@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using Catalog.Tests.IntegrationTest.Setup;
 using Catalog.App.Configuration;
 using Microsoft.AspNetCore.Hosting;
@@ -134,6 +135,7 @@ namespace Catalog.Tests.IntegrationTest.Configuration
             protected override void ConfigureWebHost(IWebHostBuilder builder)
             {
                 builder.DisableServiceDiscovery();
+                builder.ConfigureTestJwt();
 
                 builder.ConfigureAppConfiguration((_, configuration) =>
                 {
@@ -160,6 +162,25 @@ namespace Catalog.Tests.IntegrationTest.Configuration
                 {
                     services.ReplaceInfrastructureWithInMemory(_dbName);
                 });
+            }
+
+            /// <summary>
+            /// Attaches a valid bearer token to every client this factory hands out.
+            /// </summary>
+            /// <remarks>
+            /// The same override the shared controller factory performs, repeated here because this
+            /// factory is private to the test class and does not inherit from it. The endpoints this
+            /// class exercises — <c>/health</c> and the OpenAPI document — are anonymous, so they
+            /// would answer without the token; attaching it anyway keeps the host's configuration
+            /// identical to the one the controller factories boot, so a difference in behaviour here
+            /// cannot be mistaken for a difference in the pipeline under test.
+            /// </remarks>
+            protected override void ConfigureClient(HttpClient client)
+            {
+                base.ConfigureClient(client);
+
+                client.DefaultRequestHeaders.Authorization =
+                    new AuthenticationHeaderValue("Bearer", TestJwt.CreateToken());
             }
         }
     }

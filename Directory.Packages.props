@@ -90,6 +90,12 @@
     <PackageVersion Include="Moq" Version="4.20.72" />
     <PackageVersion Include="PactNet" Version="5.0.0" />
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
+    <!--
+      The API that signs the bearer tokens the integration suite sends. Pinned to the version
+      MediatR already drags into the graph (8.14.0) so declaring it here does not introduce a
+      second Microsoft.IdentityModel.Tokens build into the test project.
+    -->
+    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.14.0" />
   </ItemGroup>
 
 </Project>

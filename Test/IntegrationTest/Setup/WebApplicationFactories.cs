@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Hosting;
+using System.Net.Http.Headers;
 
 // Aliased on purpose. The test project references Catalog.WorkerService, whose top-level statements
 // produce a SECOND type named Program, so an unqualified `Program` in this file does not reliably
@@ -54,11 +55,48 @@ namespace Catalog.Tests.IntegrationTest.Setup
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.DisableServiceDiscovery();
+            builder.ConfigureTestJwt();
 
             builder.ConfigureTestServices(services =>
             {
                 services.ReplaceInfrastructureWithInMemory(_dbName);
             });
+        }
+
+        /// <summary>
+        /// Attaches a valid bearer token to every client this factory hands out.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Why here and not in the test bodies.</b> The catalog authenticates, and every controller
+        /// endpoint asks for a permission. A test that called an endpoint anonymously got a 401, so
+        /// the suite needed a credential. Putting the credential in the FACTORY means every test body
+        /// stays exactly what it was — the same assertions about the same scenarios — and the
+        /// authorization requirement is exercised for real instead of being switched off.
+        /// </para>
+        /// <para>
+        /// <b>Why this method and not <c>CreateClient</c>.</b> <c>CreateClient()</c> and
+        /// <c>CreateClient(options)</c> are NOT virtual in <c>Microsoft.AspNetCore.Mvc.Testing</c>
+        /// 8.0.22, so they cannot be overridden. <c>ConfigureClient(HttpClient)</c> IS protected
+        /// virtual and the framework calls it on every client it produces, on every path
+        /// (<c>CreateClient()</c>, <c>CreateClient(options)</c> and
+        /// <c>CreateDefaultClient(...)</c> all funnel through it). It is the one hook that covers
+        /// every client without touching the call sites.
+        /// </para>
+        /// <para>
+        /// <b>What the token carries.</b> The same key, issuer and audience the host is configured
+        /// with (see <see cref="TestJwt"/>), the scopes every catalog permission, and a <c>sub</c>
+        /// claim with a real GUID, because the meal-plan handler refuses a plan whose author is
+        /// empty. This is the REAL production security stack validating a REAL token: nothing is
+        /// disabled, no scheme is swapped and no policy is bypassed.
+        /// </para>
+        /// </remarks>
+        protected override void ConfigureClient(HttpClient client)
+        {
+            base.ConfigureClient(client);
+
+            client.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", TestJwt.CreateToken());
         }
     }
 
