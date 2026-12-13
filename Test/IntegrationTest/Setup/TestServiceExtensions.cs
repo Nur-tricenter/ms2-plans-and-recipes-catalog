@@ -10,6 +10,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Joseco.DDD.Core.Abstractions;
+using Nur.Tricenter.Security;
 
 namespace Catalog.Tests.IntegrationTest.Setup
 {
@@ -61,6 +62,47 @@ namespace Catalog.Tests.IntegrationTest.Setup
                 configuration.AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     [key] = string.Empty
+                });
+            });
+        }
+
+        /// <summary>
+        /// Supplies the JWT configuration the test host needs to boot, and to validate the bearer
+        /// tokens the test client sends.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Why this is needed at all.</b> The catalog authenticates: <c>Startup.ConfigureServices</c>
+        /// calls the shared kernel's <c>AddSecurity</c>, and that call THROWS
+        /// <c>"Jwt:SecretKey has no value"</c> when the key is missing. The tracked
+        /// <c>appsettings.json</c> declares no <c>Jwt</c> section — on purpose, because a signing key
+        /// is a credential and this file is in git — and the test host runs under the
+        /// <c>Testing</c> environment, so it never loads the git-ignored
+        /// <c>appsettings.Development.json</c> where a developer keeps their own key. The result is
+        /// a host that cannot even start, let alone answer a request.
+        /// </para>
+        /// <para>
+        /// <b>Why the key lives here and not in a tracked appsettings file.</b> A signing key in
+        /// version control is a credential leak, and <c>TrackedConfigurationTests</c> exists to keep
+        /// that from happening again. The key added here is a test-only literal: it signs tokens that
+        /// only ever reach a host running inside the test process, and it authorizes nothing on any
+        /// real deployment. It is deliberately NOT the platform's production signing key.
+        /// </para>
+        /// <para>
+        /// <b>Why it is appended like this.</b> Same reason as the service-discovery override above: a
+        /// provider appended last through <c>ConfigureAppConfiguration</c> wins over the appsettings
+        /// files, whereas <c>UseSetting</c> loses to them.
+        /// </para>
+        /// </remarks>
+        public static void ConfigureTestJwt(this IWebHostBuilder builder)
+        {
+            builder.ConfigureAppConfiguration((_, configuration) =>
+            {
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    [$"{JwtOptions.SectionName}:{nameof(JwtOptions.SecretKey)}"] = TestJwt.SecretKey,
+                    [$"{JwtOptions.SectionName}:{nameof(JwtOptions.ValidIssuer)}"] = TestJwt.ValidIssuer,
+                    [$"{JwtOptions.SectionName}:{nameof(JwtOptions.ValidAudience)}"] = TestJwt.ValidAudience
                 });
             });
         }

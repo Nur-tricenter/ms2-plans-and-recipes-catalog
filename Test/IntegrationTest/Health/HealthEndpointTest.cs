@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Catalog.Infrastructure.Consul;
@@ -86,11 +87,30 @@ namespace Catalog.Tests.IntegrationTest.Health
             protected override void ConfigureWebHost(IWebHostBuilder builder)
             {
                 builder.DisableServiceDiscovery();
+                builder.ConfigureTestJwt();
 
                 builder.ConfigureTestServices(services =>
                 {
                     services.ReplaceInfrastructureWithInMemory(_dbName);
                 });
+            }
+
+            /// <summary>
+            /// Attaches a valid bearer token to every client this factory hands out.
+            /// </summary>
+            /// <remarks>
+            /// <c>/health</c> is mapped with <c>AllowAnonymous()</c> and would answer without it, but
+            /// the host still has to BOOT, and booting it means satisfying the kernel's
+            /// <c>AddSecurity</c>, which throws without a signing key. The token is attached for the
+            /// same reason the shared controller factory attaches one: so this host is configured
+            /// exactly like the ones the rest of the suite boots.
+            /// </remarks>
+            protected override void ConfigureClient(HttpClient client)
+            {
+                base.ConfigureClient(client);
+
+                client.DefaultRequestHeaders.Authorization =
+                    new AuthenticationHeaderValue("Bearer", TestJwt.CreateToken());
             }
         }
     }

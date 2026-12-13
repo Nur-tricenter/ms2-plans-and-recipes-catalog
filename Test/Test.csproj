@@ -41,6 +41,24 @@
       unless the RabbitMQ package stops requesting OpenTelemetry.Api < 1.16.0.
     -->
     <PackageReference Include="OpenTelemetry.Api" />
+    <!--
+      The catalog authenticates: Startup calls the shared kernel's AddSecurity, which registers the
+      JWT bearer scheme and one authorization policy per permission. The integration suite has to
+      sign tokens those policies accept, so it needs the permission NAMES from the Access kernel and
+      the JwtOptions shape from the Security kernel. Both are already in the graph transitively
+      (through Catalog.App); they are declared here because the test code REFERENCES those types
+      directly, and a transitive compile asset is not a contract - it disappears the moment the
+      dependency that happened to carry it changes.
+    -->
+    <PackageReference Include="Nur.Tricenter.Access" />
+    <PackageReference Include="Nur.Tricenter.Security" />
+    <!--
+      Mints the bearer tokens the test client sends. Microsoft.IdentityModel.JsonWebTokens is the
+      API the resolved Microsoft.IdentityModel.Tokens (8.14.0, pulled in by MediatR) belongs to;
+      the older System.IdentityModel.Tokens.Jwt would drag a second, incompatible
+      Microsoft.IdentityModel.Tokens version into the graph.
+    -->
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" />
   </ItemGroup>
 
   <ItemGroup>
