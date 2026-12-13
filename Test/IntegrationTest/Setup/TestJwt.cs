@@ -29,7 +29,9 @@ namespace Catalog.Tests.IntegrationTest.Setup
     /// Requiring it to be supplied from the environment would make a fresh clone fail its own test
     /// suite, and make CI depend on a secret that protects nothing. The literal keeps the suite
     /// hermetic, and <see cref="TestJwtIsolationTests"/> is the machine-enforced half of that
-    /// promise: it fails the build if this key ever appears in a tracked configuration file.
+    /// promise: it walks the whole repository and fails the build if this key appears in ANY file
+    /// other than the one that defines it — a compose file, a deployment manifest, a script, or a
+    /// file that does not exist yet.
     /// </para>
     /// <para>
     /// <b>How the policies read the token.</b> The kernel registers one policy per permission, and
