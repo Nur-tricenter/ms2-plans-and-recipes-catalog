@@ -1,4 +1,4 @@
-﻿using Catalog.Domain.Event.MealPlan;
+using Catalog.Domain.Event.MealPlan;
 using Catalog.Infrastructure.Persistence.StoredModel.Entities.MealPlan;
 using Catalog.Infrastructure.Persistence.StoredModel.Projection;
 using Joseco.Outbox.Contracts.Model;

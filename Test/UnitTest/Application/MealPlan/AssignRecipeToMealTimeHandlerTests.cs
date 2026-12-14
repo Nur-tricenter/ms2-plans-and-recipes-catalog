@@ -1,4 +1,4 @@
-﻿using Catalog.Application.UseCase.Command.MealPlan.AssignRecipeToMealTime;
+using Catalog.Application.UseCase.Command.MealPlan.AssignRecipeToMealTime;
 using Catalog.Domain;
 using Catalog.Domain.Factory.MealPlan;
 using Catalog.Domain.Model.MealPlans;

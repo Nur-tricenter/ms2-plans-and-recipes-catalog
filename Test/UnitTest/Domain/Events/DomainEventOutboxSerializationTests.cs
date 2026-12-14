@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using Catalog.Domain.Event.Food;
 using Catalog.Domain.Event.MealPlan;
 using Catalog.Domain.Event.Recipe;
