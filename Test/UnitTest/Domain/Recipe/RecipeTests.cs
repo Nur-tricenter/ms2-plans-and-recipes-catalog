@@ -185,5 +185,30 @@ namespace Catalog.Tests.Domain
             Assert.Equal(0m, info.Carbs);
             Assert.Equal(0m, info.Fat);
         }
+
+        [Fact]
+        public void Update_WithNewInstructions_ChangesThem()
+        {
+            // Arrange
+            var recipe = new Recipe(new RecipeName("Ensalada"), "Mezclar");
+
+            // Act
+            recipe.Update("Picar y mezclar.");
+
+            // Assert
+            Assert.Equal("Picar y mezclar.", recipe.Instructions);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        public void Update_WithEmptyInstructions_ThrowsException(string instructions)
+        {
+            // Arrange
+            var recipe = new Recipe(new RecipeName("Ensalada"), "Mezclar");
+
+            // Act + Assert
+            Assert.Throws<BussinessRuleValidationException>(() => recipe.Update(instructions));
+        }
     }
 }
