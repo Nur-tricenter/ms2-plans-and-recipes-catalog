@@ -144,18 +144,33 @@ jobs:
       - name: Configure the SSH key
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_PRIVATE_KEY_B64: ${{ secrets.SSH_PRIVATE_KEY_B64 }}
         run: |
-          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY; do
+          for name in SSH_HOST SSH_USER; do
             if [ -z "${!name}" ]; then
               echo "::error::Missing the $name secret (Settings > Secrets and variables > Actions)."
               exit 1
             fi
           done
           install -d -m 700 ~/.ssh
-          # tr -d '\r': a key pasted from Windows can carry CRLF and then OpenSSH
-          # fails to load it with "error in libcrypto".
-          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id_deploy
+          if [ -n "$SSH_PRIVATE_KEY_B64" ]; then
+            # Recommended: base64 of the key file is one line, so pasting cannot
+            # corrupt it. Generate it with:
+            #   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\.ssh\ms2-deploy"))
+            printf '%s' "$SSH_PRIVATE_KEY_B64" | base64 -d > ~/.ssh/id_deploy
+          elif [ -n "$SSH_PRIVATE_KEY" ]; then
+            # tr -d '\r': a key pasted from Windows can carry CRLF and then OpenSSH
+            # fails to load it with "error in libcrypto".
+            printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id_deploy
+          else
+            echo "::error::Missing SSH_PRIVATE_KEY_B64 (or SSH_PRIVATE_KEY)."
+            exit 1
+          fi
           chmod 600 ~/.ssh/id_deploy
+          if ! ssh-keygen -y -f ~/.ssh/id_deploy >/dev/null 2>&1; then
+            echo "::error::The SSH key is not a valid private key. Set SSH_PRIVATE_KEY_B64 with the base64 of the file: [Convert]::ToBase64String([IO.File]::ReadAllBytes(\"\$HOME\.ssh\ms2-deploy\"))"
+            exit 1
+          fi
           ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" > ~/.ssh/known_hosts
           {
             echo "Host vm"
