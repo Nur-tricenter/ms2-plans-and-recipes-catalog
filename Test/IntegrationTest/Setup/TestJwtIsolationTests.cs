@@ -43,14 +43,23 @@ namespace Catalog.Tests.IntegrationTest.Setup
         private const string KeyDefinitionFile = "Test/IntegrationTest/Setup/TestJwt.cs";
 
         /// <summary>
-        /// Directories that are not part of the repository's source: build output, tooling state
-        /// and the git database itself. A copy of the compiled test assembly would contain the key
-        /// as a string literal, and that copy is not a leak — it is a build artifact that gets
-        /// deleted.
+        /// Directories that are not part of the repository's source: build output, tooling state,
+        /// analysis output and the git database itself. A copy of the compiled test assembly would
+        /// contain the key as a string literal, and that copy is not a leak — it is a build
+        /// artifact that gets deleted.
         /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The list has to be complete, not representative. The scanner writes the sources it
+        /// analyses into <c>.sonarqube/</c> BEFORE the tests run, so a directory that is not
+        /// excluded here makes this test fail on a machine that never leaked anything: the file
+        /// that carries the key is the scanner's own copy of <c>TestJwt.cs</c>.
+        /// </para>
+        /// </remarks>
         private static readonly string[] ExcludedDirectories =
         {
-            ".git", ".vs", ".idea", ".vscode", "bin", "obj", "TestResults", "coverage", "node_modules"
+            ".git", ".sonarqube", ".sonarlint", ".vs", ".idea", ".vscode",
+            "bin", "obj", "TestResults", "coverage", "node_modules"
         };
 
         /// <summary>
@@ -81,10 +90,12 @@ namespace Catalog.Tests.IntegrationTest.Setup
             //Assert
             // Every file in the repository is fair game here, not a curated list of them: the
             // point is that a NEW file cannot become a leak without this test noticing. The key
-            // itself is checked in ONE place, and that place is the file that defines it.
+            // itself is checked in ONE place, and that place is the file that defines it. The
+            // directories of build output and analysis output are excluded, because a copy of the
+            // sources in one of them is not a leak: it is what the tools wrote.
             Assert.True(
                 offenders.Length == 0,
-                "The test signing key must exist in exactly one tracked file (" + KeyDefinitionFile + "), but it was also found in:" +
+                "The test signing key must exist in exactly one file (" + KeyDefinitionFile + "), but it was also found in:" +
                 Environment.NewLine + string.Join(Environment.NewLine, offenders.Select(path => "  " + Path.GetRelativePath(repositoryRoot, path))));
         }
 
