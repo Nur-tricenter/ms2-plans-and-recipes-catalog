@@ -157,6 +157,25 @@ jobs:
             exit 1
           fi
 
+          # A token that is not valid and a token that is valid but not allowed to analyse this
+          # project both end in the same scanner message ("Not authorized or project not found"),
+          # which sends you looking in the wrong place. The API tells them apart: authentication
+          # fails with 401, and a token that cannot see the project answers 403.
+          validation=$(curl -s -o /dev/null -w '%{http_code}' -u "$SONAR_TOKEN:" \
+            "https://sonarcloud.io/api/authentication/validate")
+          if [ "$validation" != "200" ]; then
+            echo "::error::The SONAR_TOKEN_TEST secret is not a valid SonarCloud token (the API answered HTTP $validation). Generate a new one at https://sonarcloud.io/account/security and update the secret."
+            exit 1
+          fi
+
+          visibility=$(curl -s -o /dev/null -w '%{http_code}' -u "$SONAR_TOKEN:" \
+            "https://sonarcloud.io/api/components/show?component=$SONAR_PROJECT_KEY")
+          if [ "$visibility" != "200" ]; then
+            echo "::error::The token is valid but cannot see the project '$SONAR_PROJECT_KEY' (the API answered HTTP $visibility). The account that owns the token needs the Execute Analysis permission on that project: add it in SonarCloud under the project's Administration > Members."
+            exit 1
+          fi
+          echo "SonarCloud token: valid, and it can see $SONAR_PROJECT_KEY."
+
       - name: Install SonarScanner for .NET
         run: dotnet tool install --global dotnet-sonarscanner
 
