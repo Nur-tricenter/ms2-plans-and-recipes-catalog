@@ -16,8 +16,9 @@
 #     building a net8.0 project restores fine and then dies at run time on a missing framework.
 #
 #  2. NuGet.config carries the organization feed, and restore needs credentials for a private feed.
-#     They arrive as build secrets — never bake a token into an image layer. The variable is
-#     NUGET_AUTH_TOKEN, which is what this repository's NuGet.config expands.
+#     They arrive as build secrets — never bake a token into an image layer. The variables are
+#     NUGET_USERNAME and NUGET_TOKEN, which are exactly the ones this repository's NuGet.config
+#     expands; a different name leaves the password empty and the restore fails with 401.
 #
 # No curl in the runtime image: this host serves no HTTP, so its healthcheck reads the process
 # table instead of probing a port that does not exist.
@@ -39,7 +40,7 @@ COPY src/Catalog.WorkerService/Catalog.WorkerService.csproj src/Catalog.WorkerSe
 RUN --mount=type=secret,id=nuget_username \
     --mount=type=secret,id=nuget_token \
     export NUGET_USERNAME="$(cat /run/secrets/nuget_username)" && \
-    export NUGET_AUTH_TOKEN="$(cat /run/secrets/nuget_token)" && \
+    export NUGET_TOKEN="$(cat /run/secrets/nuget_token)" && \
     dotnet restore src/Catalog.WorkerService/Catalog.WorkerService.csproj
 
 # --- Sources and publish ------------------------------------------------------

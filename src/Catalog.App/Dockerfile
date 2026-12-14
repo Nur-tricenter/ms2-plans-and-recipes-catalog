@@ -38,11 +38,13 @@ COPY src/Catalog.App/Catalog.App.csproj src/Catalog.App/
 # in BOTH places fails with "both source and id can't be set".
 #
 # The credentials are exported rather than inlined: NuGet expands %NUGET_USERNAME% and
-# %NUGET_AUTH_TOKEN% from the environment when it reads NuGet.config.
+# %NUGET_TOKEN% from the environment when it reads NuGet.config. The variable name has to
+# be exactly the one NuGet.config expands: exporting NUGET_AUTH_TOKEN instead leaves the
+# password empty and the restore of the private feed fails with 401.
 RUN --mount=type=secret,id=nuget_username \
     --mount=type=secret,id=nuget_token \
     export NUGET_USERNAME="$(cat /run/secrets/nuget_username)" && \
-    export NUGET_AUTH_TOKEN="$(cat /run/secrets/nuget_token)" && \
+    export NUGET_TOKEN="$(cat /run/secrets/nuget_token)" && \
     dotnet restore src/Catalog.App/Catalog.App.csproj
 
 # --- Sources and publish ------------------------------------------------------

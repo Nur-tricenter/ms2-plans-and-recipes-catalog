@@ -410,7 +410,7 @@ The compose consumes `robertperezlino/ms2-plans-and-recipes-catalog:latest`. **N
 dotnet nuget add source https://nuget.pkg.github.com/Nur-tricenter/index.json \
   --name Nur-tricenter --username YOUR_USER --password YOUR_TOKEN
 setx NUGET_USERNAME YOUR_USER
-setx NUGET_AUTH_TOKEN YOUR_TOKEN
+setx NUGET_TOKEN YOUR_TOKEN
 
 docker build --secret id=nuget_username,src=%TEMP%/nu_user.txt \
              --secret id=nuget_token,src=%TEMP%/nu_tok.txt \
