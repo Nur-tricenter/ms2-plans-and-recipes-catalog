@@ -126,8 +126,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
+      # No url here: secrets are not allowed in environment.url. If you want the link,
+      # create a PRODUCTION_URL repository variable and use url: ${{ vars.PRODUCTION_URL }}.
       name: production
-      url: http://${{ secrets.SSH_HOST }}:8080/swagger
     env:
       SSH_HOST: ${{ secrets.SSH_HOST }}
       SSH_USER: ${{ secrets.SSH_USER }}
