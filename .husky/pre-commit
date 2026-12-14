@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+# The pre-commit gate: format the staged .cs files, then prove the unit
+# suite still passes. Husky runs this file with "sh -e", so the first
+# failing step cancels the commit.
+pnpm exec lint-staged
+dotnet test Test/Test.csproj --filter "FullyQualifiedName!~Catalog.Tests.IntegrationTest" -nologo -v q
