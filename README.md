@@ -318,10 +318,10 @@ end-to-end proof that the outbox is published).
 
 ## Continuous integration
 
-The pipeline lives in [.github/workflows/ci.yml](.github/workflows/ci.yml) and runs on every push to
-`main` or `develop`, on every pull request that targets them, and on demand from *Actions*. The push
-trigger is the point: the cycle has to answer once the code is pushed, not only when a review is
-asked for.
+The pipeline lives in [.github/workflows/ci.yml](.github/workflows/ci.yml) and runs when a pull
+request targeting `main` or `develop` is opened, updated or has a review requested, and on demand
+from *Actions*. It does not run on plain pushes: `main` is verified by the Release workflow, which
+builds and tests before deploying.
 
 | Job | Steps |
 |---|---|
@@ -392,31 +392,50 @@ migrations are excluded from the coverage.
 
 ### AI usage
 
-The CI configuration was built with an AI assistant. The instructions it follows are versioned:
+The CI and CD configuration was built with an AI assistant. The instructions it follows are
+versioned:
 
 - [ai/skill/continuous-integration/SKILL.md](ai/skill/continuous-integration/SKILL.md): the contract
   of Husky, lint-staged, GitHub Actions and SonarCloud.
 - [ai/agent/ci-verifier.md](ai/agent/ci-verifier.md): an agent that reviews a pipeline run or a
   change to the CI configuration.
+- [ai/skill/continuous-delivery/SKILL.md](ai/skill/continuous-delivery/SKILL.md): the contract of the
+  release workflow, the deploy scripts, GHCR and the VM.
+- [ai/agent/cd-verifier.md](ai/agent/cd-verifier.md): an agent that reviews a Release run or a
+  change to the delivery configuration.
 
 The rest of `ai/` documents the test harness. See [ai/README.md](ai/README.md) for its current state.
 
-## Docker Hub
+## Continuous delivery
 
-The compose consumes `robertperezlino/ms2-plans-and-recipes-catalog:latest`. **No pipeline publishes it**
-— build and push by hand. `:latest` is whatever was pushed last.
+The release lives in [.github/workflows/cd.yml](.github/workflows/cd.yml) and runs on every push
+to `main` (and on demand). Two jobs: `build` compiles, tests and publishes the API and worker
+images to GHCR; `release` copies the deploy files to the VM and runs
+[deploy/deploy.sh](deploy/deploy.sh) over SSH, which pulls the images, applies the migrations with
+the new image, restarts the stack, waits for `/health` and rolls back to the previous tag if the
+new version does not answer.
+
+The full cycle, the VM setup, the secrets, the monitoring and the troubleshooting table are in
+[docs/CONTINUOUS_DELIVERY.md](docs/CONTINUOUS_DELIVERY.md).
+
+## Container images
+
+Both images are published by the Release workflow to the GitHub Container Registry:
+
+| Image | Contents |
+|---|---|
+| `ghcr.io/nur-tricenter/ms2-catalog-api` | The API (`Catalog.App`) |
+| `ghcr.io/nur-tricenter/ms2-catalog-worker` | The outbox/consumer worker (`Catalog.WorkerService`) |
+
+Each release pushes `sha-xxxxxxx` (the exact commit) and `latest`. To build one locally:
 
 ```bash
-dotnet nuget add source https://nuget.pkg.github.com/Nur-tricenter/index.json \
-  --name Nur-tricenter --username YOUR_USER --password YOUR_TOKEN
-setx NUGET_USERNAME YOUR_USER
-setx NUGET_TOKEN YOUR_TOKEN
-
 docker build --secret id=nuget_username,src=%TEMP%/nu_user.txt \
              --secret id=nuget_token,src=%TEMP%/nu_tok.txt \
-             -t robertperezlino/ms2-plans-and-recipes-catalog:latest .
-docker push robertperezlino/ms2-plans-and-recipes-catalog:latest
+             -f src/Catalog.App/Dockerfile -t ms2-api:local .
 ```
+
+Both secret files must be **UTF-8 without a BOM**.
 
 Both secret files must be **UTF-8 without a BOM**.
 
