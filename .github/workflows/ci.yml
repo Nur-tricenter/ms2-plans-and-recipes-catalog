@@ -177,10 +177,19 @@ jobs:
 
       - name: Tests with coverage (OpenCover)
         run: >
-          dotnet test "$TEST_PROJECT" --configuration Release --no-build
-          --logger "trx;LogFileName=tests.trx" --results-directory TestResults
-          --collect:"XPlat Code Coverage"
-          -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+          dotnet test "$TEST_PROJECT"
+          --configuration Release --no-build --no-restore
+          --settings coverlet.runsettings --results-directory TestResults
+          --collect:"XPlat Code Coverage" --logger "trx;LogFileName=sonar.trx"
+
+      - name: Verify the coverage report
+        run: |
+          report=$(find TestResults -name coverage.opencover.xml -print -quit)
+          if [ -z "$report" ]; then
+            echo "::error::Coverlet did not generate TestResults/**/coverage.opencover.xml."
+            exit 1
+          fi
+          echo "Coverage report: $report"
 
       - name: Send the analysis to SonarCloud
         run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
