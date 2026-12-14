@@ -1,0 +1,126 @@
+# Production stack for MS2 in the deployment VM (continuous delivery).
+#
+# The images are built by GitHub Actions and pushed to GHCR; deploy.sh sets MS2_TAG
+# with the version to run. Postgres and RabbitMQ stay inside the stack: only the API
+# (8080) and Dozzle (9999) are published, and the SSH port is the only other one open.
+#
+# Usage (on the server): MS2_TAG=<short sha> docker compose -f prod-compose.yml up -d
+
+name: ms2
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: catalog
+      POSTGRES_USER: catalog
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en /opt/ms2/.env}
+    volumes:
+      - ms2-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U catalog -d catalog"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  # The worker drains the outbox and publishes, so the broker is required here.
+  # The management UI only listens on localhost.
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    ports:
+      - "127.0.0.1:15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_running"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+    restart: unless-stopped
+
+  # One-shot: applies the schema and exits. deploy.sh runs it with the NEW image
+  # BEFORE up -d, so a broken migration never touches the running version.
+  migrate:
+    image: ghcr.io/nur-tricenter/ms2-catalog-api:${MS2_TAG:?Falta MS2_TAG}
+    command: ["--migrate"]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__CatalogDbConnectionString: "Host=postgres;Port=5432;Database=catalog;Username=catalog;Password=${POSTGRES_PASSWORD}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    image: ghcr.io/nur-tricenter/ms2-catalog-api:${MS2_TAG:?Falta MS2_TAG}
+    ports:
+      - "8080:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__CatalogDbConnectionString: "Host=postgres;Port=5432;Database=catalog;Username=catalog;Password=${POSTGRES_PASSWORD}"
+      # Schema is applied by the migrate service, not on boot.
+      Migrations__ApplyOnStartup: "false"
+      Seed__Enabled: "true"
+      Swagger__Enabled: "true"
+      # TLS terminates at whatever fronts this host; plain HTTP is what arrives.
+      HttpsRedirection__Enabled: "false"
+      Jwt__SecretKey: "dev-only-signing-key-not-a-secret-0123456789"
+      Jwt__ValidIssuer: "nur-tricenter-identity"
+      Jwt__ValidAudience: "nur-tricenter-clients"
+      Jwt__Lifetime: "3600"
+      RabbitMqSettings__Host: "rabbitmq"
+      RabbitMqSettings__UserName: "guest"
+      RabbitMqSettings__Password: "guest"
+      RabbitMqSettings__VirtualHost: "/"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # The API image ships curl (see its Dockerfile).
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  worker:
+    image: ghcr.io/nur-tricenter/ms2-catalog-worker:${MS2_TAG:?Falta MS2_TAG}
+    environment:
+      DOTNET_ENVIRONMENT: Production
+      ConnectionStrings__CatalogDbConnectionString: "Host=postgres;Port=5432;Database=catalog;Username=catalog;Password=${POSTGRES_PASSWORD}"
+      RabbitMqSettings__Host: "rabbitmq"
+      RabbitMqSettings__UserName: "guest"
+      RabbitMqSettings__Password: "guest"
+      RabbitMqSettings__VirtualHost: "/"
+      RabbitMqSettings__MaxRetryAttempts: "3"
+      RabbitMqSettings__RetryBaseDelayMilliseconds: "500"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      # No port to probe and no curl in the image: read the process table.
+      test: ["CMD-SHELL", "grep -qs 'Catalog.WorkerService' /proc/*/cmdline || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+
+  dozzle:
+    image: amir20/dozzle:v11
+    environment:
+      DOZZLE_AUTH_PROVIDER: simple
+      DOZZLE_HOSTNAME: ms2-produccion
+      DOZZLE_NO_ANALYTICS: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./dozzle:/data
+    ports:
+      - "9999:8080"
+    restart: unless-stopped
+
+volumes:
+  ms2-postgres-data:
