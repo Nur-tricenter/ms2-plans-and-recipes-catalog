@@ -83,6 +83,16 @@
     <PackageVersion Include="OpenTelemetry.Api" Version="1.16.0" />
   </ItemGroup>
 
+  <ItemGroup Label="Static analysis">
+    <!--
+      The Sonar rules that SonarCloud applies on the server, applied on every local build too.
+      Without this package a rule only fires in the pipeline, so the developer finds out about it
+      too late: after pushing, not while writing the code. The analyzer reports the same findings
+      the server would, as warnings — the build does not break.
+    -->
+    <PackageVersion Include="SonarAnalyzer.CSharp" Version="10.36.0.15337" />
+  </ItemGroup>
+
   <ItemGroup Label="Testing">
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.13.0" />
     <PackageVersion Include="xunit" Version="2.9.3" />

@@ -1,0 +1,24 @@
+<Project>
+  <PropertyGroup>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <AnalysisLevel>latest</AnalysisLevel>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SonarAnalyzer.CSharp">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <!-- Installs Husky + lint-staged (pnpm) the first time the solution is restored locally.
+       It does not run in CI (GitHub Actions sets CI=true) nor with HUSKY=0.
+       A missing pnpm is not fatal: the build continues with a warning.
+       The target is attached to a single project (Catalog.Domain) so it runs once
+       per solution restore instead of once per project. -->
+  <Target Name="InstalarHooksGit"
+          BeforeTargets="Restore;CollectPackageReferences"
+          Condition="'$(MSBuildProjectName)' == 'Catalog.Domain' And '$(HUSKY)' != '0' And '$(CI)' != 'true' And Exists('$(MSBuildThisFileDirectory).git') And !Exists('$(MSBuildThisFileDirectory)node_modules/.bin')">
+    <Exec Command="pnpm install" WorkingDirectory="$(MSBuildThisFileDirectory)" ContinueOnError="true" StandardOutputImportance="Low" StandardErrorImportance="High" />
+  </Target>
+</Project>
