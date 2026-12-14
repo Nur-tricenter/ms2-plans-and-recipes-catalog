@@ -209,5 +209,33 @@ namespace Catalog.Tests.Domain
                 plan.RemoveRecipeFromMealTime(mealTime.Id, Guid.NewGuid()));
             Assert.Contains("is not assigned", ex.Details);
         }
+
+        [Fact]
+        public void Constructor_WithAuthorId_StoresTheAuthor()
+        {
+            // Arrange
+            var authorId = Guid.NewGuid();
+
+            // Act
+            var plan = new MealPlan(new MealPlanName("Plan"), new PlanDuration(DurationType.FIFTEEN_DAYS), 3, authorId);
+
+            // Assert
+            Assert.Equal(authorId, plan.AuthorId!.Value);
+        }
+
+        [Fact]
+        public void Update_WithValidData_ChangesNameDurationAndMealsPerDay()
+        {
+            // Arrange
+            var plan = new MealPlan(new MealPlanName("Plan"), new PlanDuration(DurationType.FIFTEEN_DAYS), 3, Guid.NewGuid());
+
+            // Act
+            plan.Update(new MealPlanName("Plan Nuevo"), new PlanDuration(DurationType.THIRTY_DAYS), 4);
+
+            // Assert
+            Assert.Equal("Plan Nuevo", plan.Name.Name);
+            Assert.Equal(DurationType.THIRTY_DAYS, plan.Duration.Type);
+            Assert.Equal(4, plan.MealsPerDay);
+        }
     }
 }
