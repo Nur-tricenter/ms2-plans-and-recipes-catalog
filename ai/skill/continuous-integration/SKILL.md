@@ -57,7 +57,7 @@ git commit --no-verify
 - There is **no pre-push hook**: the gate is commit-time only, and the pipeline is the rest.
 - Every new pipeline step must be runnable locally with the same command. Do not use third-party actions to compile or test.
 - The `sonarcloud` job needs the `SONAR_TOKEN_TEST` secret. The organization and the project key come from the `SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY` variables, defaulting to `nur-tricenter` and `Nur-tricenter_ms2-plans-and-recipes-catalog`.
-- Both jobs need the `NUGET_USERNAME` and `NUGET_TOKEN` secrets: `NuGet.config` expands them from the environment and the platform kernels live in a private GitHub Packages feed that answers 401 without them.
+- The restore needs a credential for the private GitHub Packages feed, where the platform kernels live. `scripts/ci-restore.sh` probes the two candidates and prints the HTTP status of each: the workflow's own `GITHUB_TOKEN` (the workflow declares `permissions: packages: read`) and, when present, the `NUGET_USERNAME` / `NUGET_TOKEN` secrets. The first that answers 200 wins. **A personal access token is optional**: it needs the `read:packages` scope AND the *Configure SSO* authorization for the organization, and the feed answers 401 without that authorization even when the token itself is valid.
 - The solution is `.slnx`, which only the **9.0.200+** SDK can read. The workflow installs the 8.0 SDK (the runtime that executes the net8.0 test host) and the 10.0 SDK (the one that reads the solution and matches the developer machine). The projects still target `net8.0`.
 - In SonarCloud, **Automatic Analysis** must be disabled. With both active, `sonarscanner end` fails.
 - The coverage Sonar sees comes from the single test project in OpenCover format. The RabbitMQ tests skip themselves when there is no broker, so they add no coverage in the pipeline.
@@ -73,7 +73,7 @@ git commit --no-verify
 | `dotnet: not found` inside the hook | The SDK is not in the `PATH` of Git Bash | Open a new terminal after installing the SDK |
 | The hook dies with `/usr/bin/env: 'sh\r'` | The hook was saved with CRLF | Check `.gitattributes`; the `eol=lf` rule is what keeps it LF |
 | The `build-and-test` job fails at *Lint* | Somebody committed with `--no-verify` | `pnpm lint:fix` and commit |
-| The job fails at *Restore* with 401 | The `NUGET_USERNAME` / `NUGET_TOKEN` secrets are missing | Create them in *Settings → Secrets and variables → Actions* |
+| The job fails at *Restore* with 401 | Neither the workflow's `GITHUB_TOKEN` nor the PAT could read the private feed | Read the probe line in the log: it prints the HTTP status of both. `GITHUB_TOKEN` at 401 means the workflow is missing `permissions: packages: read` or the package is not visible to this repository; a PAT at 401 means it lacks the `read:packages` scope or was not authorized for the organization (*Configure SSO*) |
 | The `sonarcloud` job fails at *Verify SONAR_TOKEN* | The secret is missing | Create it in *Settings → Secrets and variables → Actions* |
 | `sonarscanner end` says Automatic Analysis is active | The two analysis methods at once | Disable Automatic Analysis in SonarCloud |
 | The coverage reads *Not computed* | Automatic Analysis ran it instead of the pipeline, or the pipeline sent the analysis to another key | Disable Automatic Analysis and confirm `SONAR_PROJECT_KEY` is the *Project Key* from *Information* (not the project name) |

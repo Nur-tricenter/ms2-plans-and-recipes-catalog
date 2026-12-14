@@ -352,13 +352,23 @@ pnpm ci:local        # restore + format check + Release build + the whole suite
 
 ### Secrets
 
-The pipeline needs three secrets, all under *Settings → Secrets and variables → Actions*:
+The pipeline needs **one** secret, under *Settings → Secrets and variables → Actions*:
 
 | Secret | Why |
 |---|---|
-| `NUGET_USERNAME` | The platform kernels live in a private GitHub Packages feed that answers 401 without credentials. `NuGet.config` reads both values from the environment. |
-| `NUGET_TOKEN` | The same. A classic PAT with the `read:packages` scope. |
 | `SONAR_TOKEN_TEST` | The token the `sonarcloud` job authenticates with. |
+
+The platform kernels live in a private GitHub Packages feed that answers **401** without credentials,
+so something has to authenticate the restore. The workflow declares `permissions: packages: read`
+and its own `GITHUB_TOKEN` reads the organization's packages, so **no personal access token is
+required**. `scripts/ci-restore.sh` probes both credentials before restoring — the workflow's token
+and, when present, the `NUGET_USERNAME` / `NUGET_TOKEN` secrets — and prints the HTTP status of
+each, so a failing restore says which credential was rejected instead of failing opaquely.
+
+If you prefer to use a personal access token instead of the workflow's token, create these two
+secrets as well: `NUGET_USERNAME` (your GitHub user) and `NUGET_TOKEN` (a classic PAT with the
+`read:packages` scope, **authorized for the `Nur-Tricenter` organization** under *Configure SSO* —
+without that authorization the feed answers 401 even when the token is valid).
 
 `SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY` are variables, not secrets: they default to
 `nur-tricenter` and `Nur-tricenter_ms2-plans-and-recipes-catalog`.
