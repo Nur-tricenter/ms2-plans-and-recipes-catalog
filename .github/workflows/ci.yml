@@ -9,8 +9,9 @@
 name: CI
 
 on:
-  push:
-    branches: [main, develop]
+  # Only on pull requests: opening one or asking for a review runs the pipeline.
+  # No push trigger: main is verified by the Release workflow, which builds and tests
+  # before deploying.
   pull_request:
     branches: [main, develop]
     types: [opened, synchronize, reopened, ready_for_review, review_requested]
