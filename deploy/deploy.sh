@@ -42,6 +42,22 @@ log "Descargando imágenes"
 log "Levantando la infraestructura base (postgres, rabbitmq)"
 "${COMPOSE[@]}" up -d postgres rabbitmq
 
+# The worker consumes ms2.user-published, a queue the platform declares in the
+# orchestrator's rabbitmq-definitions.json. This standalone broker starts empty,
+# so without the queue the consumer throws 404 and the worker restart-loops.
+# Declared here, idempotently, through the management API (127.0.0.1 only).
+log "Declarando la topología del consumidor en RabbitMQ"
+for _ in $(seq 1 30); do
+  curl -fsS -u guest:guest http://127.0.0.1:15672/api/overview >/dev/null 2>&1 && break
+  sleep 1
+done
+curl -fsS -u guest:guest -X PUT http://127.0.0.1:15672/api/exchanges/%2F/user-published \
+  -H 'content-type: application/json' -d '{"type":"fanout","durable":false}' >/dev/null
+curl -fsS -u guest:guest -X PUT http://127.0.0.1:15672/api/queues/%2F/ms2.user-published \
+  -H 'content-type: application/json' -d '{"durable":true}' >/dev/null
+curl -fsS -u guest:guest -X POST \
+  http://127.0.0.1:15672/api/bindings/%2F/e/user-published/q/ms2.user-published >/dev/null
+
 log "Aplicando migraciones con $TAG"
 if ! "${COMPOSE[@]}" run --rm --no-deps migrate; then
   log "ERROR: migraciones fallidas. La versión anterior sigue en ejecución."
