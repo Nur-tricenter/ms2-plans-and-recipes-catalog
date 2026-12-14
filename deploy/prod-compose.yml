@@ -42,12 +42,21 @@ services:
 
   # One-shot: applies the schema and exits. deploy.sh runs it with the NEW image
   # BEFORE up -d, so a broken migration never touches the running version.
+  # It builds the full host, so it needs the same configuration the API has.
   migrate:
     image: ghcr.io/nur-tricenter/ms2-catalog-api:${MS2_TAG:?Falta MS2_TAG}
     command: ["--migrate"]
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__CatalogDbConnectionString: "Host=postgres;Port=5432;Database=catalog;Username=catalog;Password=${POSTGRES_PASSWORD}"
+      Jwt__SecretKey: "dev-only-signing-key-not-a-secret-0123456789"
+      Jwt__ValidIssuer: "nur-tricenter-identity"
+      Jwt__ValidAudience: "nur-tricenter-clients"
+      Jwt__Lifetime: "3600"
+      RabbitMqSettings__Host: "rabbitmq"
+      RabbitMqSettings__UserName: "guest"
+      RabbitMqSettings__Password: "guest"
+      RabbitMqSettings__VirtualHost: "/"
     depends_on:
       postgres:
         condition: service_healthy

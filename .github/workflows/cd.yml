@@ -208,6 +208,8 @@ jobs:
       - name: Release summary
         if: always()
         run: |
+          # .current-tag only exists after a successful deploy, so the summary
+          # uses the tag it tried to release.
           {
             echo "## MS2 $TAG in production"
             echo
@@ -217,10 +219,10 @@ jobs:
             echo
             echo "### Containers"
             echo '```'
-            ssh vm "cd $APP_DIR && MS2_TAG=\$(cat .current-tag) docker compose -f prod-compose.yml ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'"
+            ssh vm "cd $APP_DIR && MS2_TAG=$TAG docker compose -f prod-compose.yml ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'" || true
             echo '```'
             echo "### API and worker logs"
             echo '```'
-            ssh vm "cd $APP_DIR && MS2_TAG=\$(cat .current-tag) docker compose -f prod-compose.yml logs --no-color --tail 40 api worker"
+            ssh vm "cd $APP_DIR && MS2_TAG=$TAG docker compose -f prod-compose.yml logs --no-color --tail 40 api worker" || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
