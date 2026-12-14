@@ -183,7 +183,7 @@ jobs:
 
       - name: Copy the compose file and the script to the VM
         run: |
-          scp deploy/prod-compose.yml deploy/deploy.sh vm:"$APP_DIR"/
+          scp deploy/prod-compose.yml deploy/deploy.sh deploy/Caddyfile vm:"$APP_DIR"/
           ssh vm "chmod +x $APP_DIR/deploy.sh"
 
       - name: Run deploy.sh in the VM
