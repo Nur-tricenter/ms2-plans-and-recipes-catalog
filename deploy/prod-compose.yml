@@ -131,5 +131,23 @@ services:
       - "9999:8080"
     restart: unless-stopped
 
+  # The public entry point: HTTPS with an automatic Let's Encrypt certificate
+  # for the sslip.io name of this IP (see Caddyfile). The API keeps its 8080
+  # port only for deploy.sh's local health check.
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+    restart: unless-stopped
+
 volumes:
   ms2-postgres-data:
+  caddy_data:
+  caddy_config:

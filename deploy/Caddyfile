@@ -1,0 +1,17 @@
+# HTTPS for the droplet without buying a domain.
+#
+# sslip.io is a free wildcard DNS: 137-184-190-30.sslip.io resolves to
+# 137.184.190.30 (the public IP with dashes). Caddy obtains and renews the
+# Let's Encrypt certificate automatically (HTTP-01 challenge on port 80),
+# so ports 80 and 443 must be open on the VM.
+#
+# If the droplet's IP ever changes, update the hostnames here.
+
+137-184-190-30.sslip.io {
+	reverse_proxy api:8080
+}
+
+# Dozzle: live logs, CPU and memory of every container.
+logs.137-184-190-30.sslip.io {
+	reverse_proxy dozzle:8080
+}
