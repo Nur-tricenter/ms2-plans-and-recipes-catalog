@@ -1,4 +1,4 @@
-﻿using Catalog.Application.UseCase.Command.MealPlan.RemoveRecipeFromMealTime;
+using Catalog.Application.UseCase.Command.MealPlan.RemoveRecipeFromMealTime;
 using Catalog.Domain;
 using Catalog.Domain.Factory.MealPlan;
 using Catalog.Domain.Model.MealPlans;

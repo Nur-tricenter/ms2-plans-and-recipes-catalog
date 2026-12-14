@@ -36,7 +36,8 @@ namespace Catalog.Infrastructure.Seed
             IMealPlanRepository mealPlanRepo,
             IUnitOfWork unitOfWork,
             ILogger<DbInitializer> logger)
-        {            _context = context;
+        {
+            _context = context;
             _foodFactory = foodFactory;
             _recipeFactory = recipeFactory;
             _mealPlanFactory = mealPlanFactory;

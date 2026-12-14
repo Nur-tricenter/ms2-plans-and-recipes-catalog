@@ -1,4 +1,4 @@
-﻿using Catalog.Domain;
+using Catalog.Domain;
 using Catalog.Domain.Primitives;
 using Catalog.Domain.Factory.MealPlan;
 using Catalog.Domain.Model.MealPlans;

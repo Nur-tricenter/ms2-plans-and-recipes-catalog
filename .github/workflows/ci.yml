@@ -1,0 +1,214 @@
+# Continuous Integration — ms2-plans-and-recipes-catalog
+#
+# It runs on every push to main or develop, on every pull request that targets
+# them, and on demand. The push trigger is deliberate: the cycle has to exist
+# once the code is pushed, not only when a review is requested.
+#
+# Job 1 (build-and-test): restore -> format check -> build -> tests.
+# Job 2 (sonarcloud):    static analysis and coverage in SonarCloud.
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+    types: [opened, synchronize, reopened, ready_for_review, review_requested]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  # Read access to the organization's GitHub Packages feed. The Nur.Tricenter.*
+  # kernels are published there as private packages, and this is what lets the
+  # workflow's own token read them without depending on a personal access
+  # token that someone has to create, rotate and authorize for the org.
+  packages: read
+
+env:
+  # The projects target net8.0, so the 8.0 runtime is the one that executes the
+  # test host. The solution is .slnx, which only the 9.0.200+ SDK can read, so the
+  # 10.0 SDK is installed as well and becomes the default: it is the same SDK the
+  # developers run locally, and that is what keeps the format check identical on
+  # both sides.
+  DOTNET_RUNTIME_VERSION: "8.0.x"
+  DOTNET_SDK_VERSION: "10.0.x"
+  SOLUTION: ms2-plans-and-recipes-catalog.slnx
+  TEST_PROJECT: Test/Test.csproj
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  HUSKY: 0
+
+jobs:
+  build-and-test:
+    name: Build, lint and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # The credentials the restore probes. NUGET_USERNAME / NUGET_TOKEN are the
+      # personal access token of whoever set the repository up; GITHUB_TOKEN is
+      # the workflow's own token. scripts/ci-restore.sh picks whichever the
+      # private feed accepts, and prints both probe codes either way.
+      NUGET_USERNAME: ${{ secrets.NUGET_USERNAME }}
+      NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_ACTOR: ${{ github.actor }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            ${{ env.DOTNET_RUNTIME_VERSION }}
+            ${{ env.DOTNET_SDK_VERSION }}
+
+      - name: NuGet package cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Packages.props', 'Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Restore
+        run: bash scripts/ci-restore.sh "$SOLUTION"
+
+      - name: Lint (format per .editorconfig)
+        run: dotnet format whitespace "$SOLUTION" --verify-no-changes --verbosity diagnostic
+
+      - name: Build
+        run: dotnet build "$SOLUTION" --configuration Release --no-restore
+
+      - name: Tests
+        run: >
+          dotnet test "$TEST_PROJECT"
+          --configuration Release --no-build
+          --logger "trx;LogFileName=tests.trx" --results-directory TestResults
+
+      - name: Publish test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: TestResults/*.trx
+          if-no-files-found: ignore
+
+  sonarcloud:
+    name: SonarCloud
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # Pull requests from forks get no secrets: they are not analysed.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_TEST }}
+      SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION || 'nur-tricenter' }}
+      SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY || 'Nur-tricenter_ms2-plans-and-recipes-catalog' }}
+      NUGET_USERNAME: ${{ secrets.NUGET_USERNAME }}
+      NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_ACTOR: ${{ github.actor }}
+
+    steps:
+      - name: Checkout (full history for the Sonar blame)
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install Java 17 (required by the scanner)
+        uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: "17"
+
+      - name: Install .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            ${{ env.DOTNET_RUNTIME_VERSION }}
+            ${{ env.DOTNET_SDK_VERSION }}
+
+      - name: SonarCloud package cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.sonar/cache
+          key: sonar-${{ runner.os }}
+          restore-keys: sonar-${{ runner.os }}-
+
+      - name: NuGet package cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Packages.props', 'Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Restore
+        run: bash scripts/ci-restore.sh "$SOLUTION"
+
+      - name: Verify SONAR_TOKEN
+        run: |
+          if [ -z "$SONAR_TOKEN" ]; then
+            echo "::error::Missing the SONAR_TOKEN_TEST secret (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+          # A token that is not valid and a token that is valid but not allowed to analyse this
+          # project both end in the same scanner message ("Not authorized or project not found"),
+          # which sends you looking in the wrong place. The API tells them apart: authentication
+          # fails with 401, and a token that cannot see the project answers 403.
+          validation=$(curl -s -o /dev/null -w '%{http_code}' -u "$SONAR_TOKEN:" \
+            "https://sonarcloud.io/api/authentication/validate")
+          if [ "$validation" != "200" ]; then
+            echo "::error::The SONAR_TOKEN_TEST secret is not a valid SonarCloud token (the API answered HTTP $validation). Generate a new one at https://sonarcloud.io/account/security and update the secret."
+            exit 1
+          fi
+
+          visibility=$(curl -s -o /dev/null -w '%{http_code}' -u "$SONAR_TOKEN:" \
+            "https://sonarcloud.io/api/components/show?component=$SONAR_PROJECT_KEY")
+          if [ "$visibility" != "200" ]; then
+            echo "::error::The token is valid but cannot see the project '$SONAR_PROJECT_KEY' (the API answered HTTP $visibility). The account that owns the token needs the Execute Analysis permission on that project: add it in SonarCloud under the project's Administration > Members."
+            exit 1
+          fi
+          echo "SonarCloud token: valid, and it can see $SONAR_PROJECT_KEY."
+
+      - name: Install SonarScanner for .NET
+        run: dotnet tool install --global dotnet-sonarscanner
+
+      - name: Start the analysis
+        run: >
+          dotnet sonarscanner begin
+          /k:"$SONAR_PROJECT_KEY"
+          /o:"$SONAR_ORGANIZATION"
+          /d:sonar.token="$SONAR_TOKEN"
+          /d:sonar.host.url="https://sonarcloud.io"
+          /d:sonar.cs.opencover.reportsPaths="**/TestResults/**/coverage.opencover.xml"
+          /d:sonar.cs.vstest.reportsPaths="**/TestResults/*.trx"
+          /d:sonar.exclusions="**/bin/**,**/obj/**,**/Migrations/**,**/*.Designer.cs,**/coverage-report/**"
+          /d:sonar.coverage.exclusions="**/Test/**,**/*Tests*/**,**/Program.cs,**/Migrations/**"
+
+      - name: Build
+        run: dotnet build "$SOLUTION" --configuration Release --no-incremental
+
+      - name: Tests with coverage (OpenCover)
+        run: >
+          dotnet test "$TEST_PROJECT"
+          --configuration Release --no-build --no-restore
+          --settings coverlet.runsettings --results-directory TestResults
+          --collect:"XPlat Code Coverage" --logger "trx;LogFileName=sonar.trx"
+
+      - name: Verify the coverage report
+        run: |
+          report=$(find TestResults -name coverage.opencover.xml -print -quit)
+          if [ -z "$report" ]; then
+            echo "::error::Coverlet did not generate TestResults/**/coverage.opencover.xml."
+            exit 1
+          fi
+          echo "Coverage report: $report"
+
+      - name: Send the analysis to SonarCloud
+        run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"

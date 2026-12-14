@@ -1,0 +1,21 @@
+{
+  "name": "ms2-plans-and-recipes-catalog-git-hooks",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Git hooks (Husky + lint-staged) for the ms2-plans-and-recipes-catalog microservice. Development tooling only: the application itself is .NET 8.",
+  "scripts": {
+    "prepare": "husky",
+    "lint": "dotnet format whitespace ms2-plans-and-recipes-catalog.slnx --verify-no-changes",
+    "lint:fix": "dotnet format whitespace ms2-plans-and-recipes-catalog.slnx",
+    "test:unit": "dotnet test Test/Test.csproj --filter \"FullyQualifiedName!~Catalog.Tests.IntegrationTest\" --nologo",
+    "ci:local": "bash scripts/ci-local.sh"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7",
+    "lint-staged": "^16.1.0"
+  },
+  "engines": {
+    "node": ">=20",
+    "pnpm": ">=9"
+  }
+}

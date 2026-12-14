@@ -316,6 +316,91 @@ dotnet test Test/Test.csproj --collect:"XPlat Code Coverage" --results-directory
 Three RabbitMQ tests skip themselves when no broker is reachable (correct behaviour: they are the
 end-to-end proof that the outbox is published).
 
+## Continuous integration
+
+The pipeline lives in [.github/workflows/ci.yml](.github/workflows/ci.yml) and runs on every push to
+`main` or `develop`, on every pull request that targets them, and on demand from *Actions*. The push
+trigger is the point: the cycle has to answer once the code is pushed, not only when a review is
+asked for.
+
+| Job | Steps |
+|---|---|
+| **Build, lint and tests** | `dotnet restore` → `dotnet format whitespace --verify-no-changes` → `dotnet build -c Release` → `dotnet test` (the whole suite). The `.trx` files are uploaded as the `test-results` artifact. |
+| **SonarCloud** | `dotnet sonarscanner begin` → `dotnet build` → `dotnet test` with OpenCover coverage → `dotnet sonarscanner end`. |
+
+### The commit gate
+
+Before the pipeline there is a gate at commit time.
+
+| Piece | What it does |
+|---|---|
+| `.editorconfig` | The style of the repository: **4 spaces** in C#, 2 in YAML, JSON, XML and project files. |
+| `SonarAnalyzer.CSharp` | The Sonar rules on every build, as warnings: the same findings SonarCloud publishes, seen before the push. |
+| Husky + lint-staged | `.husky/pre-commit` runs `dotnet format whitespace --verify-no-changes` on the `.cs` files in the commit, then the unit suite. A badly indented file cancels the commit. |
+
+The hooks install themselves: `pnpm install` (Node 20+, pnpm 9+) runs the `prepare` script, and the
+first local `dotnet build` does it for you when `node_modules` is missing.
+
+The same commands, locally:
+
+```bash
+pnpm lint            # dotnet format whitespace ms2-plans-and-recipes-catalog.slnx --verify-no-changes
+pnpm lint:fix        # fixes the format
+pnpm test:unit       # the unit suite (what the pre-commit runs)
+pnpm ci:local        # restore + format check + Release build + the whole suite
+```
+
+### Secrets
+
+The pipeline needs **one** secret, under *Settings → Secrets and variables → Actions*:
+
+| Secret | Why |
+|---|---|
+| `SONAR_TOKEN_TEST` | The token the `sonarcloud` job authenticates with. |
+
+The platform kernels live in a private GitHub Packages feed that answers **401** without credentials,
+so something has to authenticate the restore. The workflow declares `permissions: packages: read`
+and its own `GITHUB_TOKEN` reads the organization's packages, so **no personal access token is
+required**. `scripts/ci-restore.sh` probes both credentials before restoring — the workflow's token
+and, when present, the `NUGET_USERNAME` / `NUGET_TOKEN` secrets — and prints the HTTP status of
+each, so a failing restore says which credential was rejected instead of failing opaquely.
+
+If you prefer to use a personal access token instead of the workflow's token, create these two
+secrets as well: `NUGET_USERNAME` (your GitHub user) and `NUGET_TOKEN` (a classic PAT with the
+`read:packages` scope, **authorized for the `Nur-Tricenter` organization** under *Configure SSO* —
+without that authorization the feed answers 401 even when the token is valid).
+
+`SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY` are variables, not secrets: they default to
+`nur-tricenter` and `Nur-tricenter_ms2-plans-and-recipes-catalog`.
+
+### SonarCloud setup (one-time)
+
+1. In [sonarcloud.io](https://sonarcloud.io), sign in with GitHub, import the `nur-tricenter`
+   organization and analyse the `ms2-plans-and-recipes-catalog` repository.
+2. In the project: *Administration → Analysis Method* → disable **Automatic Analysis** (the pipeline
+   does the analysis; with both active the job fails).
+3. *My Account → Security* → generate a token.
+4. In GitHub: *Settings → Secrets and variables → Actions* → secret `SONAR_TOKEN_TEST` with that
+   token.
+5. If the project key or the organization are not the defaults, create the `SONAR_PROJECT_KEY` and
+   `SONAR_ORGANIZATION` variables in the same screen (the *Variables* tab).
+
+The migrations (`src/Catalog.Infrastructure/Persistence/DomainModel/Migrations` and
+`src/Catalog.Infrastructure/Persistence/StoredModel/Migrations`), `bin`, `obj` and the generated
+`*.Designer.cs` files are excluded from the analysis; the test project, `Program.cs` and the
+migrations are excluded from the coverage.
+
+### AI usage
+
+The CI configuration was built with an AI assistant. The instructions it follows are versioned:
+
+- [ai/skill/continuous-integration/SKILL.md](ai/skill/continuous-integration/SKILL.md): the contract
+  of Husky, lint-staged, GitHub Actions and SonarCloud.
+- [ai/agent/ci-verifier.md](ai/agent/ci-verifier.md): an agent that reviews a pipeline run or a
+  change to the CI configuration.
+
+The rest of `ai/` documents the test harness. See [ai/README.md](ai/README.md) for its current state.
+
 ## Docker Hub
 
 The compose consumes `robertperezlino/ms2-plans-and-recipes-catalog:latest`. **No pipeline publishes it**
@@ -325,7 +410,7 @@ The compose consumes `robertperezlino/ms2-plans-and-recipes-catalog:latest`. **N
 dotnet nuget add source https://nuget.pkg.github.com/Nur-tricenter/index.json \
   --name Nur-tricenter --username YOUR_USER --password YOUR_TOKEN
 setx NUGET_USERNAME YOUR_USER
-setx NUGET_AUTH_TOKEN YOUR_TOKEN
+setx NUGET_TOKEN YOUR_TOKEN
 
 docker build --secret id=nuget_username,src=%TEMP%/nu_user.txt \
              --secret id=nuget_token,src=%TEMP%/nu_tok.txt \

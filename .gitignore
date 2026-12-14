@@ -123,6 +123,11 @@ coverage.*
 *.coverage
 *.coveragexml
 
+# Sonar analysis output. The scanner writes the sources it analyses here, before
+# the tests run, so this directory is never part of the repository.
+.sonarqube/
+.sonarlint/
+
 ###########################################################
 # Resharper
 ###########################################################
@@ -150,6 +155,12 @@ _ReSharper*/
 ###########################################################
 
 .atl/
+
+###########################################################
+# Node (Husky + lint-staged)
+###########################################################
+
+node_modules/
 
 ###########################################################
 # Documentos de trabajo por feature (no versionar)

@@ -1,0 +1,4 @@
+# Husky hooks are executed with sh: CRLF line endings break them on Windows
+# ("/usr/bin/env: 'sh\r'"). The scripts are text and belong to git as LF.
+.husky/** text eol=lf
+*.sh text eol=lf

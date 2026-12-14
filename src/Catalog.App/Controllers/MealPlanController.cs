@@ -17,13 +17,13 @@ namespace Catalog.App.Controllers
 {
     [ApiController]
     /// <remarks>
-/// Class-level <c>[Authorize]</c> with no policy means "any authenticated caller", which is the
-/// floor every endpoint here needs: a plan's author is read from the <c>sub</c> claim, so an
-/// anonymous caller would have nothing to attribute. Individual methods narrow further with their
-/// own policy.
-/// </remarks>
-[Authorize]
-[Route("api/v1/meal-plans")]
+    /// Class-level <c>[Authorize]</c> with no policy means "any authenticated caller", which is the
+    /// floor every endpoint here needs: a plan's author is read from the <c>sub</c> claim, so an
+    /// anonymous caller would have nothing to attribute. Individual methods narrow further with their
+    /// own policy.
+    /// </remarks>
+    [Authorize]
+    [Route("api/v1/meal-plans")]
     public class MealPlanController : ControllerBase
     {
         private readonly IMediator _mediator;
