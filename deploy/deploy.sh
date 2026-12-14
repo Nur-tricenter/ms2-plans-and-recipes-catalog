@@ -37,6 +37,11 @@ export MS2_TAG="$TAG"
 log "Descargando imágenes"
 "${COMPOSE[@]}" pull api worker
 
+# First deploy: the migrate one-shot needs Postgres (and the worker needs the
+# broker), so the base infrastructure is started before anything else.
+log "Levantando la infraestructura base (postgres, rabbitmq)"
+"${COMPOSE[@]}" up -d postgres rabbitmq
+
 log "Aplicando migraciones con $TAG"
 if ! "${COMPOSE[@]}" run --rm --no-deps migrate; then
   log "ERROR: migraciones fallidas. La versión anterior sigue en ejecución."
