@@ -24,7 +24,6 @@ concurrency:
 
 permissions:
   contents: read
-  packages: write
 
 env:
   # The projects target net8.0; the solution is .slnx, which needs the 9.0.200+ SDK,
@@ -45,6 +44,11 @@ jobs:
     name: Build, tests and images
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Only this job pushes to the registry, so the write permission lives here
+    # instead of at workflow level.
+    permissions:
+      contents: read
+      packages: write
     outputs:
       tag: ${{ steps.version.outputs.tag }}
     env:
@@ -53,21 +57,21 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Image version
         id: version
         run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
       - name: Install .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: |
             ${{ env.DOTNET_RUNTIME_VERSION }}
             ${{ env.DOTNET_SDK_VERSION }}
 
       - name: NuGet package cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Packages.props', 'Directory.Build.props') }}
@@ -86,14 +90,14 @@ jobs:
         run: dotnet test "$TEST_PROJECT" --configuration Release --no-build
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: API image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: src/Catalog.App/Dockerfile
@@ -108,7 +112,7 @@ jobs:
             nuget_token=${{ secrets.NUGET_TOKEN }}
 
       - name: Worker image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: src/Catalog.WorkerService/Dockerfile
@@ -125,6 +129,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The VM pulls the images with this job's token, so it needs read access.
+    permissions:
+      contents: read
+      packages: read
     environment:
       # No url here: secrets are not allowed in environment.url. If you want the link,
       # create a PRODUCTION_URL repository variable and use url: ${{ vars.PRODUCTION_URL }}.
@@ -137,7 +145,7 @@ jobs:
 
     steps:
       - name: Checkout the deploy files
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           sparse-checkout: deploy
 
@@ -194,7 +202,8 @@ jobs:
 
       - name: Verify MS2 from outside the VM
         run: |
-          url="http://$SSH_HOST:8080/health"
+          base="${SSH_HOST//./-}.sslip.io"
+          url="https://$base/health"
           for i in $(seq 1 10); do
             if curl -fsS "$url"; then
               echo
@@ -202,20 +211,21 @@ jobs:
             fi
             sleep 3
           done
-          echo "::error::$url does not answer. Check that port 8080 is open on the VM."
+          echo "::error::$url does not answer. Check that Caddy is up and 80/443 are open on the VM."
           exit 1
 
       - name: Release summary
         if: always()
         run: |
           # .current-tag only exists after a successful deploy, so the summary
-          # uses the tag it tried to release.
+          # uses the tag it tried to release. The public URLs go through Caddy (HTTPS).
+          base="${SSH_HOST//./-}.sslip.io"
           {
             echo "## MS2 $TAG in production"
             echo
-            echo "- Swagger: http://$SSH_HOST:8080/swagger"
-            echo "- Health:  http://$SSH_HOST:8080/health"
-            echo "- Container monitoring (Dozzle): http://$SSH_HOST:9999"
+            echo "- Swagger: https://$base/swagger"
+            echo "- Health:  https://$base/health"
+            echo "- Container monitoring (Dozzle): https://logs.$base"
             echo
             echo "### Containers"
             echo '```'
