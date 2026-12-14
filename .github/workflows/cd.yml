@@ -1,0 +1,208 @@
+# Release (continuous delivery) for ms2-plans-and-recipes-catalog.
+#
+# Runs on every push to main (after a PR merges) and on demand. It is the second half
+# of the cycle whose first half is ci.yml: CI verifies the change, Release ships it.
+#
+# Job 1 (build):   restore -> format -> build -> tests, then the API and worker images
+#                  are built and pushed to GHCR (tag sha-xxxxxxx and latest).
+# Job 2 (release): copies the deploy files to the VM, runs deploy.sh over SSH (pull,
+#                  migrate, up, health check, rollback on failure) and leaves the
+#                  container status and the latest logs in the run summary.
+#
+# Repository secrets: NUGET_USERNAME, NUGET_TOKEN, SSH_HOST, SSH_USER, SSH_PRIVATE_KEY
+# and, optional, SSH_PORT.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  # The projects target net8.0; the solution is .slnx, which needs the 9.0.200+ SDK,
+  # so the 10.0 SDK is installed as well and becomes the default (same as ci.yml).
+  DOTNET_RUNTIME_VERSION: "8.0.x"
+  DOTNET_SDK_VERSION: "10.0.x"
+  SOLUTION: ms2-plans-and-recipes-catalog.slnx
+  TEST_PROJECT: Test/Test.csproj
+  REGISTRY: ghcr.io
+  IMAGE_API: ghcr.io/nur-tricenter/ms2-catalog-api
+  IMAGE_WORKER: ghcr.io/nur-tricenter/ms2-catalog-worker
+  APP_DIR: /opt/ms2
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build:
+    name: Build, tests and images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    env:
+      NUGET_USERNAME: ${{ secrets.NUGET_USERNAME }}
+      NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Image version
+        id: version
+        run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Install .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            ${{ env.DOTNET_RUNTIME_VERSION }}
+            ${{ env.DOTNET_SDK_VERSION }}
+
+      - name: NuGet package cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Packages.props', 'Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Restore
+        run: dotnet restore "$SOLUTION"
+
+      - name: Lint (format per .editorconfig)
+        run: dotnet format whitespace "$SOLUTION" --verify-no-changes
+
+      - name: Build
+        run: dotnet build "$SOLUTION" --configuration Release --no-restore
+
+      - name: Tests
+        run: dotnet test "$TEST_PROJECT" --configuration Release --no-build
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/Catalog.App/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_API }}:${{ steps.version.outputs.tag }}
+            ${{ env.IMAGE_API }}:latest
+          # The Dockerfile restores Nur.Tricenter.* from the private feed through
+          # build secrets, never baked into a layer.
+          secrets: |
+            nuget_username=${{ secrets.NUGET_USERNAME }}
+            nuget_token=${{ secrets.NUGET_TOKEN }}
+
+      - name: Worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/Catalog.WorkerService/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_WORKER }}:${{ steps.version.outputs.tag }}
+            ${{ env.IMAGE_WORKER }}:latest
+          secrets: |
+            nuget_username=${{ secrets.NUGET_USERNAME }}
+            nuget_token=${{ secrets.NUGET_TOKEN }}
+
+  release:
+    name: Release in the VM over SSH
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: http://${{ secrets.SSH_HOST }}:8080/swagger
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+      TAG: ${{ needs.build.outputs.tag }}
+
+    steps:
+      - name: Checkout the deploy files
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy
+
+      - name: Configure the SSH key
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing the $name secret (Settings > Secrets and variables > Actions)."
+              exit 1
+            fi
+          done
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" > ~/.ssh/known_hosts
+          {
+            echo "Host vm"
+            echo "  HostName $SSH_HOST"
+            echo "  User $SSH_USER"
+            echo "  Port $SSH_PORT"
+            echo "  IdentityFile ~/.ssh/id_deploy"
+            echo "  IdentitiesOnly yes"
+          } > ~/.ssh/config
+
+      - name: Copy the compose file and the script to the VM
+        run: |
+          scp deploy/prod-compose.yml deploy/deploy.sh vm:"$APP_DIR"/
+          ssh vm "chmod +x $APP_DIR/deploy.sh"
+
+      - name: Run deploy.sh in the VM
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | ssh vm "REGISTRY_USER=${{ github.actor }} $APP_DIR/deploy.sh $TAG"
+
+      - name: Verify MS2 from outside the VM
+        run: |
+          url="http://$SSH_HOST:8080/health"
+          for i in $(seq 1 10); do
+            if curl -fsS "$url"; then
+              echo
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::$url does not answer. Check that port 8080 is open on the VM."
+          exit 1
+
+      - name: Release summary
+        if: always()
+        run: |
+          {
+            echo "## MS2 $TAG in production"
+            echo
+            echo "- Swagger: http://$SSH_HOST:8080/swagger"
+            echo "- Health:  http://$SSH_HOST:8080/health"
+            echo "- Container monitoring (Dozzle): http://$SSH_HOST:9999"
+            echo
+            echo "### Containers"
+            echo '```'
+            ssh vm "cd $APP_DIR && MS2_TAG=\$(cat .current-tag) docker compose -f prod-compose.yml ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}'"
+            echo '```'
+            echo "### API and worker logs"
+            echo '```'
+            ssh vm "cd $APP_DIR && MS2_TAG=\$(cat .current-tag) docker compose -f prod-compose.yml logs --no-color --tail 40 api worker"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -31,7 +31,6 @@ WORKDIR /src
 # Directory.Packages.props comes first: central package management reads the versions from it,
 # so NuGet needs it before any manifest is restored.
 COPY Directory.Packages.props NuGet.config ./
-COPY contracts/Catalog.Contracts.csproj contracts/
 COPY src/Catalog.Domain/Catalog.Domain.csproj src/Catalog.Domain/
 COPY src/Catalog.Application/Catalog.Application.csproj src/Catalog.Application/
 COPY src/Catalog.Infrastructure/Catalog.Infrastructure.csproj src/Catalog.Infrastructure/
